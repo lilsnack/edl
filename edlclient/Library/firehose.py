@@ -813,7 +813,10 @@ class firehose(metaclass=LogBase):
                     return False
             else:
                 if display:
-                    self.error(f"Error:{rsp[2]}")
+                    # No response came after the data. rsp is a dict, rsp[2] raised KeyError: 2.
+                    self.error("Error: no response from the loader after the read data")
+                    for line in info:
+                        self.error(line)
                     return False
         return True
 
@@ -867,17 +870,19 @@ class firehose(metaclass=LogBase):
                     if rsp["rawmode"] == "false":
                         return response(resp=True, data=resData)
             else:
-                if len(rsp) > 1:
-                    if b"Failed to open the UFS Device" in rsp[2]:
-                        self.error(f"Error:{rsp[2]}")
-                    self.lasterror = rsp[2]
-                return response(resp=False, data=resData, error=rsp[2])
-        if rsp["value"] != "ACK":
-            self.lasterror = rsp[2]
+                # No response came after the data. rsp is a dict, so the old rsp[2] raised
+                # KeyError: 2 here. The loader's log lines are all there is to report.
+                error = info if info else ["No response from the loader after the read data"]
+                for line in error:
+                    if "Failed to open the UFS Device" in line:
+                        self.error(f"Error:{line}")
+                    self.lasterror += bytes(line + "\n", "utf-8")
+                return response(resp=False, data=resData, error=error)
         if display and prog != 100:
             progbar.show_progress(prefix="Read", pos=total, total=total, display=display)
+        # Only an ACK gets here, any other response has returned above.
         resp = rsp["value"] == "ACK"
-        return response(resp=resp, data=resData, error=rsp[2])  # Do not remove, needed for oneplus
+        return response(resp=resp, data=resData, error=info)  # Do not remove, needed for oneplus
 
     def get_gpt(self, lun, gpt_num_part_entries, gpt_part_entry_size, gpt_part_entry_start_lba, start_sector=1):
         try:
